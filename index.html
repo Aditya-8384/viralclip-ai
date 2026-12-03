@@ -3,11 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#07090e" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon-192.png" />
   <title>ViralClip AI — Auto Shorts, Captions &amp; SFX Studio</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -51,6 +46,7 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.min.js"></script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -122,7 +118,7 @@
         </div>
 
         <div class="phone-frame flex items-center justify-center">
-          <video id="sourceVideo" playsinline webkit-playsinline preload="auto" class="hidden absolute inset-0 w-full h-full object-contain z-0 bg-black"></video>
+          <video id="sourceVideo" controls playsinline webkit-playsinline preload="auto" class="hidden absolute inset-0 w-full h-full object-contain z-0 bg-black"></video>
           <canvas id="previewCanvas" width="540" height="960" class="relative z-10 w-full h-full object-contain block pointer-events-none"></canvas>
           <div id="exportOverlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
             <div class="w-10 h-10 rounded-full border-4 border-blue-500/30 border-t-blue-500 animate-spin mb-2.5"></div>
@@ -146,9 +142,9 @@
           <span>Download This 9:16 Short</span>
         </button>
 
-        <div id="downloadReadyBox" class="hidden bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-2.5 flex items-center justify-between gap-2">
-          <span class="text-xs text-emerald-200 font-medium">Short clip ready!</span>
-          <a id="downloadReadyLink" download="viralclip-short.webm" class="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold">Save</a>
+        <div id="downloadReadyBox" class="hidden bg-emerald-500/15 border border-emerald-400/50 rounded-xl p-3 flex items-center justify-between gap-2">
+          <span id="downloadReadyText" class="text-xs text-emerald-100 font-semibold">MP4 Short ready! Tap Save if download didn't start:</span>
+          <a id="downloadReadyLink" download="viralclip-short.mp4" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0">Save MP4</a>
         </div>
       </div>
     </section>
@@ -435,9 +431,11 @@
 
     try { state.backendUrl = localStorage.getItem('viralclip_backend') || ''; } catch (_) {}
 
-    // --- Web Audio API Situational SFX Engine ---
+    // --- Web Audio API Situational SFX + Mixed Video Audio Engine ---
     let audioCtx = null;
     let sfxDest = null;
+    let mixBus = null;
+    let videoAudioConnected = false;
 
     function ensureAudio() {
       if (!audioCtx) {
@@ -445,10 +443,36 @@
         if (AC) {
           audioCtx = new AC();
           sfxDest = audioCtx.createMediaStreamDestination();
+          mixBus = audioCtx.createGain();
+          mixBus.gain.value = 1.0;
+          mixBus.connect(sfxDest);
+          // Silent keepalive so MediaRecorder / AudioEncoder never stalls on silence
+          try {
+            const osc = audioCtx.createOscillator();
+            const silentGain = audioCtx.createGain();
+            silentGain.gain.value = 0.00001;
+            osc.connect(silentGain);
+            silentGain.connect(mixBus);
+            osc.start();
+          } catch (_) {}
         }
       }
       if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume().catch(() => {});
+      }
+      // Video audio is kept 100% native during preview; attached to mixBus only during export
+    }
+
+
+    function connectVideoAudioForExport() {
+      ensureAudio();
+      if (audioCtx && mixBus && !videoAudioConnected && typeof video !== 'undefined' && video.src) {
+        try {
+          const srcNode = audioCtx.createMediaElementSource(video);
+          srcNode.connect(audioCtx.destination);
+          srcNode.connect(mixBus);
+          videoAudioConnected = true;
+        } catch (_) {}
       }
     }
 
@@ -460,7 +484,7 @@
 
       const connectOut = (node) => {
         node.connect(audioCtx.destination);
-        if (sfxDest) node.connect(sfxDest);
+        if (mixBus) node.connect(mixBus);
       };
 
       if (type === 'whoosh') {
@@ -591,6 +615,7 @@
       video.src = clipUrl;
       video.onloadeddata = () => {
         state.useDemo = false;
+        video.classList.remove('hidden');
         state.localTime = 0;
         video.currentTime = 0;
         video.play().catch(() => {});
@@ -645,7 +670,7 @@
       endTimeLabel.textContent = fmtTime(dur);
       if (state.sourceUrl && state.backendUrl) {
         loadBackendClip(c);
-      } else if (!state.useDemo && video.videoWidth) {
+      } else if (!state.useDemo && video.src) {
         video.currentTime = c.start;
         state.playing = true;
         video.play().catch(() => {});
@@ -764,12 +789,7 @@
     function renderFrame() {
       const W = canvas.width, H = canvas.height;
       const clip = getClip();
-      const usingRealVideo = !state.useDemo && video.src;
-      video.classList.toggle('hidden', !usingRealVideo);
-      if (usingRealVideo) {
-        video.classList.toggle('object-cover', state.layout === 'crop' || state.layout === 'pip');
-        video.classList.toggle('object-contain', state.layout === 'blurred' || state.layout === 'split');
-      }
+      const usingRealVideo = !state.useDemo && Boolean(video.src);
 
       if (usingRealVideo && !state.exporting) {
         ctx.clearRect(0, 0, W, H);
@@ -906,13 +926,11 @@
           }
         } else {
           const offset = state.sourceUrl ? 0 : clip.start;
-          if (!video.seeking) {
-            state.localTime = Math.max(0, video.currentTime - offset);
-            if (state.localTime >= dur || video.currentTime < Math.max(0, offset - 0.75)) {
-              video.currentTime = offset;
-              state.localTime = 0;
-              state.triggeredSfxKeys.clear();
-            }
+          state.localTime = Math.max(0, video.currentTime - offset);
+          if (!video.paused && !video.seeking && video.readyState >= 2 && state.localTime >= dur) {
+            video.currentTime = offset;
+            state.localTime = 0;
+            state.triggeredSfxKeys.clear();
           }
         }
 
@@ -1011,6 +1029,19 @@
     document.getElementById('panSlider').addEventListener('input', e => {
       state.panX = Number(e.target.value);
       document.getElementById('panVal').textContent = `${state.panX}%`;
+    });
+
+    video.addEventListener('play', () => {
+      if (!state.exporting) {
+        state.playing = true;
+        syncPlayIcon();
+      }
+    });
+    video.addEventListener('pause', () => {
+      if (!state.exporting) {
+        state.playing = false;
+        syncPlayIcon();
+      }
     });
 
     function syncPlayIcon() {
@@ -1186,9 +1217,17 @@
     document.getElementById('videoFileInput').addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
+      state.useDemo = false;
+      state.sourceUrl = '';
+      video.classList.remove('hidden');
       video.src = URL.createObjectURL(file);
+      video.load();
+      let handled = false;
       video.onloadedmetadata = async () => {
+        if (handled) return;
+        handled = true;
         state.useDemo = false;
+        video.classList.remove('hidden');
         state.sourceUrl = '';
         const dur = Math.max(10, video.duration);
         showToast('Scanning video for funny, hype & emotional peaks...');
@@ -1231,7 +1270,7 @@
           showToast(`Found ${data.clips.length} viral clips! Loading #1...`);
         }
       } catch (_) {
-        showToast('Could not reach backend URL. Check your server or upload a local video.');
+        showToast('YouTube links need a backend server. Tap Upload Video above to pick a video from your phone!');
       }
     });
 
@@ -1239,74 +1278,285 @@
       state.useDemo = true;
       state.clips = makeDefaultClips(48);
       video.pause();
+      video.classList.add('hidden');
       selectClip(0);
       document.getElementById('statusBanner').textContent = 'Showing 4 AI-scored viral clip candidates from Demo Video.';
       showToast('Demo restored');
     });
 
-    // Export 9:16 Short with Captions + SFX
-    document.getElementById('exportClipBtn').addEventListener('click', () => {
+    // Export 9:16 Short as true seekable MP4 (WebCodecs + mp4-muxer, with MediaRecorder fallback)
+    document.getElementById('exportClipBtn').addEventListener('click', async () => {
       if (state.exporting) return;
-      if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
-        showToast('Browser recording not supported on this device.');
-        return;
+      connectVideoAudioForExport();
+      if (audioCtx && audioCtx.state === 'suspended') {
+        await audioCtx.resume().catch(() => {});
       }
-      ensureAudio();
       state.exporting = true;
       exportCancelled = false;
+      downloadReadyBox.classList.add('hidden');
       exportOverlay.classList.remove('hidden');
-      exportPct.textContent = '0%';
+      exportPct.textContent = 'Preparing MP4...';
 
       state.localTime = 0;
       state.triggeredSfxKeys.clear();
-      if (!state.useDemo && video.videoWidth) {
-        video.currentTime = getClip().start;
-        video.play().catch(() => {});
-      }
-      state.playing = true;
+      const clip = getClip();
+      const offset = state.sourceUrl ? 0 : clip.start;
+      const totalSec = Math.max(1, getClipDuration());
 
-      const stream = canvas.captureStream(30);
-      if (sfxDest) {
-        sfxDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-      }
-      if (!state.useDemo && video.captureStream) {
-        try {
-          video.captureStream().getAudioTracks().forEach(t => stream.addTrack(t));
-        } catch (_) {}
-      }
+      try {
+        if (!state.useDemo && video.src) {
+          video.muted = false;
+          video.currentTime = offset;
+          await new Promise((res) => {
+            const done = () => { video.removeEventListener('seeked', done); res(); };
+            video.addEventListener('seeked', done);
+            setTimeout(done, 800);
+          });
+          await video.play().catch(() => {});
+        }
+        state.playing = true;
 
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-      const chunks = [];
-      mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
-      mediaRecorder.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
-      mediaRecorder.onstop = () => {
-        state.exporting = false;
-        exportOverlay.classList.add('hidden');
-        if (exportCancelled || !chunks.length) return;
-        const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
-        downloadReadyLink.href = url;
-        downloadReadyLink.download = `viralclip-short-${state.activeClipIdx + 1}.webm`;
-        downloadReadyBox.classList.remove('hidden');
-        downloadReadyLink.click();
-        showToast('Short clip exported with captions & SFX!');
-      };
+        const canUseWebCodecs = typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && window.Mp4Muxer && window.Mp4Muxer.Muxer;
 
-      mediaRecorder.start(250);
-      const totalSec = getClipDuration();
-      const t0 = performance.now();
-      const timer = setInterval(() => {
-        if (exportCancelled) {
-          clearInterval(timer);
-          if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        if (canUseWebCodecs) {
+          try {
+            const profiles = ['avc1.42001f', 'avc1.4d001f', 'avc1.64001f'];
+            let vCodec = null;
+            for (const c of profiles) {
+              const sup = await VideoEncoder.isConfigSupported({
+                codec: c,
+                width: canvas.width,
+                height: canvas.height,
+                bitrate: 2500000,
+                framerate: 30
+              });
+              if (sup && sup.supported) { vCodec = c; break; }
+            }
+
+            if (vCodec) {
+              let aCodecSupported = false;
+              const sr = audioCtx ? audioCtx.sampleRate : 44100;
+              if (audioCtx && sfxDest && typeof AudioEncoder !== 'undefined' && typeof MediaStreamTrackProcessor !== 'undefined') {
+                try {
+                  const aSup = await AudioEncoder.isConfigSupported({
+                    codec: 'mp4a.40.2',
+                    numberOfChannels: 2,
+                    sampleRate: sr,
+                    bitrate: 128000
+                  });
+                  aCodecSupported = Boolean(aSup && aSup.supported && sfxDest.stream.getAudioTracks().length);
+                } catch (_) {}
+              }
+
+              const muxer = new window.Mp4Muxer.Muxer({
+                target: new window.Mp4Muxer.ArrayBufferTarget(),
+                video: { codec: 'avc', width: canvas.width, height: canvas.height },
+                audio: aCodecSupported ? { codec: 'aac', numberOfChannels: 2, sampleRate: sr } : undefined,
+                fastStart: 'in-memory'
+              });
+
+              const videoEncoder = new VideoEncoder({
+                output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+                error: (e) => console.error('VideoEncoder error', e)
+              });
+              videoEncoder.configure({
+                codec: vCodec,
+                width: canvas.width,
+                height: canvas.height,
+                bitrate: 2500000,
+                framerate: 30
+              });
+
+              let audioEncoder = null;
+              let audioReader = null;
+              let audioPumpDone = false;
+              let audioSamplesEncoded = 0;
+
+              if (aCodecSupported) {
+                audioEncoder = new AudioEncoder({
+                  output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+                  error: (e) => console.error('AudioEncoder error', e)
+                });
+                audioEncoder.configure({
+                  codec: 'mp4a.40.2',
+                  numberOfChannels: 2,
+                  sampleRate: sr,
+                  bitrate: 128000
+                });
+                const audioTrack = sfxDest.stream.getAudioTracks()[0];
+                const processor = new MediaStreamTrackProcessor({ track: audioTrack });
+                audioReader = processor.readable.getReader();
+                let baseAudioTs = null;
+                (async () => {
+                  try {
+                    while (!audioPumpDone && !exportCancelled) {
+                      const { value: ad, done } = await audioReader.read();
+                      if (done || !ad) break;
+                      if (baseAudioTs === null) baseAudioTs = ad.timestamp;
+                      if (audioEncoder && audioEncoder.state === 'configured') {
+                        const relTs = Math.max(0, ad.timestamp - baseAudioTs);
+                        const buf = new Float32Array(ad.numberOfFrames * ad.numberOfChannels);
+                        for (let ch = 0; ch < ad.numberOfChannels; ch++) {
+                          ad.copyTo(buf.subarray(ch * ad.numberOfFrames, (ch + 1) * ad.numberOfFrames), { planeIndex: ch, format: 'f32-planar' });
+                        }
+                        const syncedAd = new AudioData({
+                          format: 'f32-planar',
+                          sampleRate: ad.sampleRate,
+                          numberOfFrames: ad.numberOfFrames,
+                          numberOfChannels: ad.numberOfChannels,
+                          timestamp: relTs,
+                          data: buf
+                        });
+                        audioEncoder.encode(syncedAd);
+                        syncedAd.close();
+                        audioSamplesEncoded++;
+                      }
+                      ad.close();
+                    }
+                  } catch (_) {}
+                })();
+              }
+
+              const fps = 30;
+              const frameDurUs = Math.round(1000000 / fps);
+              let frameIdx = 0;
+              const t0 = performance.now();
+
+              await new Promise((resolve) => {
+                const step = setInterval(() => {
+                  if (exportCancelled) {
+                    clearInterval(step);
+                    resolve();
+                    return;
+                  }
+                  const elapsed = (performance.now() - t0) / 1000;
+                  if (state.useDemo || !video.videoWidth) {
+                    state.localTime = Math.min(totalSec, elapsed);
+                  }
+                  renderFrame();
+                  try {
+                    const vf = new VideoFrame(canvas, {
+                      timestamp: frameIdx * frameDurUs,
+                      duration: frameDurUs
+                    });
+                    videoEncoder.encode(vf, { keyFrame: frameIdx % 30 === 0 });
+                    vf.close();
+                    frameIdx++;
+                  } catch (_) {}
+
+                  exportPct.textContent = `${Math.min(100, Math.round((elapsed / totalSec) * 100))}%`;
+                  if (elapsed >= totalSec) {
+                    clearInterval(step);
+                    resolve();
+                  }
+                }, Math.round(1000 / fps));
+              });
+
+              audioPumpDone = true;
+              if (audioReader) try { await audioReader.cancel(); } catch (_) {}
+              if (!state.useDemo && video.src) video.pause();
+              state.playing = false;
+              syncPlayIcon();
+
+              if (!exportCancelled && frameIdx > 0) {
+                exportPct.textContent = 'Finalizing MP4...';
+                try { await videoEncoder.flush(); } catch (_) {}
+                if (audioEncoder && audioSamplesEncoded > 0) {
+                  try { await audioEncoder.flush(); } catch (_) {}
+                }
+                try { videoEncoder.close(); } catch (_) {}
+                if (audioEncoder) try { audioEncoder.close(); } catch (_) {}
+                muxer.finalize();
+
+                const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+                const url = URL.createObjectURL(blob);
+                downloadReadyLink.href = url;
+                downloadReadyLink.download = `viralclip-short-${state.activeClipIdx + 1}.mp4`;
+                downloadReadyLink.textContent = 'Save MP4';
+                downloadReadyBox.classList.remove('hidden');
+                try { downloadReadyLink.click(); } catch (_) {}
+                showToast(`Short .mp4 (${fmtTime(totalSec)}) ready! Tap Save MP4 if needed.`);
+                return;
+              }
+              return;
+            }
+          } catch (err) {
+            console.warn('WebCodecs MP4 export fallback:', err);
+          }
+        }
+
+        // Fallback: MediaRecorder
+        if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+          showToast('Browser recording not supported on this device.');
           return;
         }
-        const elapsed = (performance.now() - t0) / 1000;
-        exportPct.textContent = `${Math.min(100, Math.round((elapsed / totalSec) * 100))}%`;
-        if (elapsed >= totalSec) {
-          clearInterval(timer);
-          if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+
+        const stream = canvas.captureStream(30);
+        if (sfxDest && sfxDest.stream.getAudioTracks().length) {
+          stream.addTrack(sfxDest.stream.getAudioTracks()[0]);
         }
-      }, 100);
+
+        const candidates = [
+          'video/mp4;codecs=avc1,mp4a.40.2',
+          'video/mp4',
+          'video/webm;codecs=vp8,opus',
+          'video/webm;codecs=vp8',
+          'video/webm'
+        ];
+        const mime = candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+        const chunks = [];
+        mediaRecorder = mime
+          ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 })
+          : new MediaRecorder(stream);
+
+        mediaRecorder.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+
+        await new Promise((resolve) => {
+          mediaRecorder.onstop = () => {
+            if (!state.useDemo && video.src) video.pause();
+            state.playing = false;
+            syncPlayIcon();
+            if (!exportCancelled && chunks.length) {
+              const blob = new Blob(chunks, { type: mime || 'video/webm' });
+              const url = URL.createObjectURL(blob);
+              downloadReadyLink.href = url;
+              downloadReadyLink.download = `viralclip-short-${state.activeClipIdx + 1}.${ext}`;
+              downloadReadyLink.textContent = `Save .${ext.toUpperCase()}`;
+              downloadReadyBox.classList.remove('hidden');
+              try { downloadReadyLink.click(); } catch (_) {}
+              showToast(`Short .${ext} ready!`);
+            } else if (!exportCancelled) {
+              showToast('Export produced empty file—try again.');
+            }
+            resolve();
+          };
+
+          mediaRecorder.start(250);
+          const t0 = performance.now();
+          const timer = setInterval(() => {
+            if (exportCancelled) {
+              clearInterval(timer);
+              if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+              return;
+            }
+            const elapsed = (performance.now() - t0) / 1000;
+            exportPct.textContent = `${Math.min(100, Math.round((elapsed / totalSec) * 100))}%`;
+            if (elapsed >= totalSec) {
+              clearInterval(timer);
+              if (mediaRecorder.state !== 'inactive') {
+                try { mediaRecorder.requestData(); } catch (_) {}
+                setTimeout(() => {
+                  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+                }, 150);
+              }
+            }
+          }, 100);
+        });
+      } finally {
+        state.exporting = false;
+        exportOverlay.classList.add('hidden');
+      }
     });
 
     document.getElementById('cancelExportBtn').addEventListener('click', () => {
@@ -1391,14 +1641,6 @@
     selectClip(0);
     lucide.createIcons();
     requestAnimationFrame(tick);
-  </script>
-
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
   </script>
 </body>
 </html>
