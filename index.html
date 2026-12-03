@@ -414,6 +414,7 @@
 
     const state = {
       useDemo: true,
+      sourceUrl: '',
       playing: true,
       clips: makeDefaultClips(48),
       activeClipIdx: 0,
@@ -577,6 +578,26 @@
       return Math.max(2, c.end - c.start);
     }
 
+    function loadBackendClip(c) {
+      const clipUrl = `${state.backendUrl.replace(/\/$/, '')}/api/clip?url=${encodeURIComponent(state.sourceUrl)}&start=${c.start}&end=${c.end}`;
+      document.getElementById('statusBanner').textContent = `Downloading real clip "${c.title}" (${fmtTime(c.start)}–${fmtTime(c.end)}) from backend...`;
+      showToast('Fetching real YouTube clip...');
+      video.crossOrigin = 'anonymous';
+      video.src = clipUrl;
+      video.onloadeddata = () => {
+        state.useDemo = false;
+        state.localTime = 0;
+        video.currentTime = 0;
+        video.play().catch(() => {});
+        state.playing = true;
+        document.getElementById('statusBanner').textContent = `Loaded real clip: ${c.title}`;
+        showToast('Real YouTube clip loaded!');
+      };
+      video.onerror = () => {
+        showToast('Backend clip stream failed—check Termux logs.');
+      };
+    }
+
     // --- Render Clips List ---
     function renderClipsList() {
       document.getElementById('clipCountLabel').textContent = state.clips.length;
@@ -617,7 +638,9 @@
       scrubSlider.max = dur;
       scrubSlider.value = 0;
       endTimeLabel.textContent = fmtTime(dur);
-      if (!state.useDemo && video.videoWidth) {
+      if (state.sourceUrl && state.backendUrl) {
+        loadBackendClip(c);
+      } else if (!state.useDemo && video.videoWidth) {
         video.currentTime = c.start;
       }
       renderClipsList();
@@ -861,9 +884,10 @@
             state.triggeredSfxKeys.clear();
           }
         } else {
-          state.localTime = Math.max(0, video.currentTime - clip.start);
-          if (video.currentTime >= clip.end || video.currentTime < clip.start) {
-            video.currentTime = clip.start;
+          const offset = state.sourceUrl ? 0 : clip.start;
+          state.localTime = Math.max(0, video.currentTime - offset);
+          if (state.localTime >= dur || video.currentTime < offset) {
+            video.currentTime = offset;
             state.localTime = 0;
             state.triggeredSfxKeys.clear();
           }
@@ -1021,9 +1045,10 @@
         if (!res.ok) throw new Error('Backend error');
         const data = await res.json();
         if (data.clips && data.clips.length) {
+          state.sourceUrl = url;
           state.clips = data.clips;
           selectClip(0);
-          showToast(`Found ${data.clips.length} viral clips!`);
+          showToast(`Found ${data.clips.length} viral clips! Loading #1...`);
         }
       } catch (_) {
         showToast('Could not reach backend URL. Check your server or upload a local video.');
