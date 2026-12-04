@@ -53,7 +53,10 @@
   <!-- Navbar -->
   <header class="sticky top-0 z-30 backdrop-blur-md bg-[#07090e]/90 border-b border-slate-800/80">
     <div class="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="openDrawerBtn" type="button" aria-label="Open menu" class="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-white shrink-0 transition">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
         <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-600/30 shrink-0">
           <i data-lucide="zap" class="w-4 h-4 text-white"></i>
         </div>
@@ -76,6 +79,82 @@
       </div>
     </div>
   </header>
+
+  <!-- Half-Screen App Menu Drawer -->
+  <div id="appDrawerBackdrop" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs">
+    <aside id="appDrawer" class="w-[82vw] max-w-sm h-full bg-[#0b101b] border-r border-slate-800 p-4 flex flex-col justify-between overflow-y-auto shadow-2xl">
+      <div class="space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
+              <i data-lucide="scissors" class="w-4 h-4 text-white"></i>
+            </div>
+            <span class="font-extrabold text-sm text-white">Clip &amp; Menu Tools</span>
+          </div>
+          <button id="closeDrawerBtn" type="button" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center">✕</button>
+        </div>
+
+        <!-- Equal Time Video Cutter -->
+        <div class="bg-slate-900/90 border border-blue-500/30 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-blue-300">Equal Time Cutter</span>
+            <span id="splitSecBadge" class="px-2 py-0.5 rounded-full bg-blue-600/25 text-blue-200 border border-blue-500/40 text-xs font-mono font-bold">60s (1m)</span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Set how many seconds each short should be. Example: a 10-minute video at <strong class="text-white">60s</strong> creates <strong class="text-emerald-400">10 shorts</strong>.
+          </p>
+
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+              <span>15s</span>
+              <span>60s</span>
+              <span>120s</span>
+              <span>180s</span>
+            </div>
+            <input id="splitSecSlider" type="range" min="15" max="180" step="5" value="60" class="w-full h-2 bg-slate-800 rounded-lg cursor-pointer accent-blue-500" />
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" data-sec="30" class="split-preset py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 border border-slate-700">30s</button>
+            <button type="button" data-sec="60" class="split-preset py-1.5 rounded-lg bg-blue-600 text-[11px] font-bold text-white border border-blue-400">60s (1m)</button>
+            <button type="button" data-sec="90" class="split-preset py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 border border-slate-700">90s</button>
+            <button type="button" data-sec="120" class="split-preset py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 border border-slate-700">2 min</button>
+          </div>
+
+          <div id="splitPreviewInfo" class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-2 font-medium">
+            Upload a 10-min video to cut into 10 × 60s shorts.
+          </div>
+
+          <button id="applyEqualSplitBtn" type="button" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold shadow-lg shadow-blue-600/25 flex items-center justify-center gap-1.5">
+            <i data-lucide="scissors" class="w-3.5 h-3.5"></i>
+            <span>Cut Video Into Equal Shorts</span>
+          </button>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="space-y-2">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">Quick Actions</p>
+          <button id="drawerUploadBtn" type="button" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left text-xs font-semibold text-white flex items-center gap-2.5">
+            <i data-lucide="upload" class="w-4 h-4 text-blue-400"></i>
+            <span>Upload Video from Phone</span>
+          </button>
+          <button id="drawerAiModeBtn" type="button" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left text-xs font-semibold text-white flex items-center gap-2.5">
+            <i data-lucide="sparkles" class="w-4 h-4 text-emerald-400"></i>
+            <span>Switch to AI Viral Highlights</span>
+          </button>
+          <button id="drawerBackendBtn" type="button" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left text-xs font-semibold text-white flex items-center gap-2.5">
+            <i data-lucide="server" class="w-4 h-4 text-slate-400"></i>
+            <span>Backend URL Settings</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="pt-4 border-t border-slate-800 text-[11px] text-slate-500">
+        ViralClip AI • 100% Free Mobile Studio
+      </div>
+    </aside>
+  </div>
+
 
   <!-- Link Input & Viral Finder Bar -->
   <section class="bg-gradient-to-b from-[#0c111d] to-[#07090e] border-b border-slate-800/80 px-3 sm:px-6 py-4">
@@ -425,6 +504,8 @@
       capStyle: 'viral-yellow',
       sfxEnabled: true,
       backendUrl: '',
+      splitSeconds: 60,
+      uploadedFile: null,
       exporting: false,
       triggeredSfxKeys: new Set()
     };
@@ -1217,6 +1298,7 @@
     document.getElementById('videoFileInput').addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
+      state.uploadedFile = file;
       state.useDemo = false;
       state.sourceUrl = '';
       video.classList.remove('hidden');
@@ -1641,6 +1723,113 @@
     selectClip(0);
     lucide.createIcons();
     requestAnimationFrame(tick);
+
+    // --- Half-Screen Menu Drawer & Equal-Time Video Cutter ---
+    const drawerBackdrop = document.getElementById('appDrawerBackdrop');
+    const splitSecSlider = document.getElementById('splitSecSlider');
+    const splitSecBadge = document.getElementById('splitSecBadge');
+    const splitPreviewInfo = document.getElementById('splitPreviewInfo');
+
+    function updateSplitPreview() {
+      const sec = Number(splitSecSlider.value) || 60;
+      state.splitSeconds = sec;
+      splitSecBadge.textContent = sec >= 60 && sec % 60 === 0 ? `${sec}s (${sec / 60}m)` : `${sec}s`;
+      document.querySelectorAll('.split-preset').forEach(btn => {
+        const active = Number(btn.dataset.sec) === sec;
+        btn.className = active
+          ? 'split-preset py-1.5 rounded-lg bg-blue-600 text-[11px] font-bold text-white border border-blue-400'
+          : 'split-preset py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 border border-slate-700';
+      });
+      const hasReal = !state.useDemo && video.duration && isFinite(video.duration);
+      const dur = hasReal ? video.duration : 48;
+      const count = Math.max(1, Math.floor(dur / sec) + ((dur % sec) >= 5 ? 1 : 0));
+      if (hasReal) {
+        splitPreviewInfo.textContent = `Video (${fmtTime(dur)}) → Will cut into ${count} short${count > 1 ? 's' : ''} (${sec}s each)`;
+      } else {
+        splitPreviewInfo.textContent = `Demo (${fmtTime(dur)}) → Upload a 10m video to get ${Math.max(1, Math.floor(600 / sec))} × ${sec}s shorts.`;
+      }
+    }
+
+    function buildEqualTimeClips(dur, sec) {
+      const list = [];
+      let idx = 0;
+      let t = 0;
+      while (t < dur - 0.5 && idx < 300) {
+        let end = Math.min(dur, t + sec);
+        if (dur - end > 0 && dur - end < 4 && list.length > 0) {
+          end = dur;
+        }
+        list.push({
+          id: idx + 1,
+          title: `Part #${idx + 1} (${fmtTime(t)} – ${fmtTime(end)})`,
+          category: `${sec}s Cut`,
+          score: 95,
+          start: Math.floor(t),
+          end: Math.round(end),
+          hook: `PART ${idx + 1} 🔥`,
+          captions: [{ start: 0.3, end: 4.5, text: `Part ${idx + 1} • ${fmtTime(t)} to ${fmtTime(end)}` }],
+          sfx: [{ time: 0.3, type: 'whoosh', label: 'Intro Whoosh' }]
+        });
+        idx++;
+        t = end;
+        if (end >= dur) break;
+      }
+      return list;
+    }
+
+    document.getElementById('openDrawerBtn').addEventListener('click', () => {
+      updateSplitPreview();
+      drawerBackdrop.classList.remove('hidden');
+      lucide.createIcons();
+    });
+    document.getElementById('closeDrawerBtn').addEventListener('click', () => drawerBackdrop.classList.add('hidden'));
+    drawerBackdrop.addEventListener('click', e => {
+      if (e.target === drawerBackdrop) drawerBackdrop.classList.add('hidden');
+    });
+
+    splitSecSlider.addEventListener('input', updateSplitPreview);
+    document.querySelectorAll('.split-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        splitSecSlider.value = btn.dataset.sec;
+        updateSplitPreview();
+      });
+    });
+
+    document.getElementById('applyEqualSplitBtn').addEventListener('click', () => {
+      const sec = Number(splitSecSlider.value) || 60;
+      const hasReal = !state.useDemo && video.duration && isFinite(video.duration);
+      const dur = hasReal ? video.duration : 48;
+      state.clips = buildEqualTimeClips(dur, sec);
+      selectClip(0);
+      drawerBackdrop.classList.add('hidden');
+      document.getElementById('statusBanner').textContent = `Cut into ${state.clips.length} equal shorts (${sec}s each)!`;
+      showToast(`Created ${state.clips.length} shorts of ${sec}s each!`);
+    });
+
+    document.getElementById('drawerUploadBtn').addEventListener('click', () => {
+      drawerBackdrop.classList.add('hidden');
+      document.getElementById('videoFileInput').click();
+    });
+
+    document.getElementById('drawerAiModeBtn').addEventListener('click', async () => {
+      drawerBackdrop.classList.add('hidden');
+      if (state.uploadedFile && !state.useDemo && video.duration) {
+        showToast('Re-scanning for AI Viral Highlights...');
+        state.clips = await detectViralHighlights(state.uploadedFile, Math.max(10, video.duration));
+        selectClip(0);
+        document.getElementById('statusBanner').textContent = `Found ${state.clips.length} AI viral moments from "${state.uploadedFile.name}"!`;
+      } else {
+        state.clips = makeDefaultClips(48);
+        selectClip(0);
+        showToast('Switched to AI Viral Highlights mode');
+      }
+    });
+
+    document.getElementById('drawerBackendBtn').addEventListener('click', () => {
+      drawerBackdrop.classList.add('hidden');
+      document.getElementById('openBackendBtn').click();
+    });
+
   </script>
 </body>
 </html>
